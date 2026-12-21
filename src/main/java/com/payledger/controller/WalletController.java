@@ -3,11 +3,13 @@ package com.payledger.controller;
 import com.payledger.dto.AmountRequest;
 import com.payledger.dto.BalanceOperationResponse;
 import com.payledger.dto.CreateWalletRequest;
+import com.payledger.dto.UpdateWalletStatusRequest;
 import com.payledger.dto.WalletResponse;
 import com.payledger.service.WalletService;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -45,6 +47,15 @@ public class WalletController {
             @Valid @RequestBody AmountRequest request
     ) {
         BalanceOperationResponse response = walletService.withdraw(walletId, request);
+        return ResponseEntity.ok(response);
+    }
+
+    @PatchMapping("/{id}/status")
+    public ResponseEntity<WalletResponse> updateStatus(
+            @PathVariable("id") Long walletId,
+            @Valid @RequestBody UpdateWalletStatusRequest request
+    ) {
+        WalletResponse response = walletService.updateStatus(walletId, request);
         return ResponseEntity.ok(response);
     }
 }

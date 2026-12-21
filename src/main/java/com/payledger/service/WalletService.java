@@ -8,6 +8,7 @@ import com.payledger.domain.entity.WalletStatus;
 import com.payledger.dto.AmountRequest;
 import com.payledger.dto.BalanceOperationResponse;
 import com.payledger.dto.CreateWalletRequest;
+import com.payledger.dto.UpdateWalletStatusRequest;
 import com.payledger.dto.WalletResponse;
 import com.payledger.exception.DuplicateEmailException;
 import com.payledger.exception.InsufficientBalanceException;
@@ -17,6 +18,7 @@ import com.payledger.repository.TransactionRepository;
 import com.payledger.repository.UserRepository;
 import com.payledger.repository.WalletRepository;
 import jakarta.persistence.EntityManager;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -158,6 +160,39 @@ public class WalletService {
                 wallet.getCurrency(),
                 referenceId,
                 transaction.getCreatedAt()
+        );
+    }
+
+    @Transactional
+    public WalletResponse updateStatus(Long walletId, UpdateWalletStatusRequest request) {
+        
+        Optional<Wallet> optionalWallet = walletRepository.findById(walletId);
+        if (optionalWallet.isEmpty()) {
+            throw new WalletNotFoundException(walletId);
+        }
+
+        Wallet wallet = optionalWallet.get();
+        if (!wallet.getVersion().equals(request.expectedVersion())) {
+            throw new ObjectOptimisticLockingFailureException(Wallet.class, walletId);
+        }
+
+        
+        wallet.setStatus(request.status());
+
+       
+        entityManager.flush();
+
+        User owner = wallet.getUser();
+        return new WalletResponse(
+                wallet.getId(),
+                owner.getId(),
+                owner.getFullName(),
+                owner.getEmail(),
+                wallet.getBalance(),
+                wallet.getCurrency(),
+                wallet.getStatus(),
+                wallet.getVersion(),
+                wallet.getCreatedAt()
         );
     }
 
