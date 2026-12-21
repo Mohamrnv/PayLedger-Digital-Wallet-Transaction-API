@@ -38,4 +38,13 @@ public class WalletController {
         BalanceOperationResponse response = walletService.deposit(walletId, request);
         return ResponseEntity.ok(response);
     }
+
+    @PostMapping("/{id}/withdraw")
+    public ResponseEntity<BalanceOperationResponse> withdraw(
+            @PathVariable("id") Long walletId,
+            @Valid @RequestBody AmountRequest request
+    ) {
+        BalanceOperationResponse response = walletService.withdraw(walletId, request);
+        return ResponseEntity.ok(response);
+    }
 }

@@ -10,6 +10,7 @@ import com.payledger.dto.BalanceOperationResponse;
 import com.payledger.dto.CreateWalletRequest;
 import com.payledger.dto.WalletResponse;
 import com.payledger.exception.DuplicateEmailException;
+import com.payledger.exception.InsufficientBalanceException;
 import com.payledger.exception.WalletFrozenException;
 import com.payledger.exception.WalletNotFoundException;
 import com.payledger.repository.TransactionRepository;
@@ -107,6 +108,51 @@ public class WalletService {
         return new BalanceOperationResponse(
                 wallet.getId(),
                 TransactionType.DEPOSIT,
+                normalizedAmount,
+                wallet.getBalance(),
+                wallet.getCurrency(),
+                referenceId,
+                transaction.getCreatedAt()
+        );
+    }
+
+    @Transactional
+    public BalanceOperationResponse withdraw(Long walletId, AmountRequest request) {
+    
+        entityManager.createNativeQuery("SET LOCAL lock_timeout = '3s'").executeUpdate();
+
+        Optional<Wallet> optionalWallet = walletRepository.findByIdForUpdate(walletId);
+        if (optionalWallet.isEmpty()) {
+            throw new WalletNotFoundException(walletId);
+        }
+
+        Wallet wallet = optionalWallet.get();
+        if (wallet.getStatus() != WalletStatus.ACTIVE) {
+            throw new WalletFrozenException(walletId);
+        }
+
+        BigDecimal normalizedAmount = request.amount().setScale(MONETARY_SCALE, ROUNDING_MODE);
+        if (wallet.getBalance().compareTo(normalizedAmount) < 0) {
+            throw new InsufficientBalanceException(walletId);
+        }
+
+        BigDecimal newBalance = wallet.getBalance().subtract(normalizedAmount);
+
+    
+        wallet.setBalance(newBalance);
+
+        UUID referenceId = UUID.randomUUID();
+        LedgerTransaction transaction = new LedgerTransaction(
+                wallet,
+                TransactionType.WITHDRAWAL,
+                normalizedAmount,
+                referenceId
+        );
+        transaction = transactionRepository.save(transaction);
+
+        return new BalanceOperationResponse(
+                wallet.getId(),
+                TransactionType.WITHDRAWAL,
                 normalizedAmount,
                 wallet.getBalance(),
                 wallet.getCurrency(),
