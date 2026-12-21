@@ -1,24 +1,50 @@
 package com.payledger.service;
 
+import com.payledger.domain.entity.LedgerTransaction;
+import com.payledger.domain.entity.TransactionType;
 import com.payledger.domain.entity.User;
 import com.payledger.domain.entity.Wallet;
+import com.payledger.domain.entity.WalletStatus;
+import com.payledger.dto.AmountRequest;
+import com.payledger.dto.BalanceOperationResponse;
 import com.payledger.dto.CreateWalletRequest;
 import com.payledger.dto.WalletResponse;
 import com.payledger.exception.DuplicateEmailException;
+import com.payledger.exception.WalletFrozenException;
+import com.payledger.exception.WalletNotFoundException;
+import com.payledger.repository.TransactionRepository;
 import com.payledger.repository.UserRepository;
 import com.payledger.repository.WalletRepository;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class WalletService {
 
+    private static final int MONETARY_SCALE = 4;
+    private static final RoundingMode ROUNDING_MODE = RoundingMode.HALF_EVEN;
+
     private final UserRepository userRepository;
     private final WalletRepository walletRepository;
+    private final TransactionRepository transactionRepository;
+    private final EntityManager entityManager;
 
-    public WalletService(UserRepository userRepository, WalletRepository walletRepository) {
+    public WalletService(
+            UserRepository userRepository,
+            WalletRepository walletRepository,
+            TransactionRepository transactionRepository,
+            EntityManager entityManager
+    ) {
         this.userRepository = userRepository;
         this.walletRepository = walletRepository;
+        this.transactionRepository = transactionRepository;
+        this.entityManager = entityManager;
     }
 
     @Transactional
@@ -47,6 +73,45 @@ public class WalletService {
                 wallet.getStatus(),
                 wallet.getVersion(),
                 wallet.getCreatedAt()
+        );
+    }
+
+    @Transactional
+    public BalanceOperationResponse deposit(Long walletId, AmountRequest request) {
+        entityManager.createNativeQuery("SET LOCAL lock_timeout = '3s'").executeUpdate();
+
+        Optional<Wallet> optionalWallet = walletRepository.findByIdForUpdate(walletId);
+        if (optionalWallet.isEmpty()) {
+            throw new WalletNotFoundException(walletId);
+        }
+
+        Wallet wallet = optionalWallet.get();
+        if (wallet.getStatus() != WalletStatus.ACTIVE) {
+            throw new WalletFrozenException(walletId);
+        }
+
+        BigDecimal normalizedAmount = request.amount().setScale(MONETARY_SCALE, ROUNDING_MODE);
+        BigDecimal newBalance = wallet.getBalance().add(normalizedAmount);
+
+        wallet.setBalance(newBalance);
+
+        UUID referenceId = UUID.randomUUID();
+        LedgerTransaction transaction = new LedgerTransaction(
+                wallet,
+                TransactionType.DEPOSIT,
+                normalizedAmount,
+                referenceId
+        );
+        transaction = transactionRepository.save(transaction);
+
+        return new BalanceOperationResponse(
+                wallet.getId(),
+                TransactionType.DEPOSIT,
+                normalizedAmount,
+                wallet.getBalance(),
+                wallet.getCurrency(),
+                referenceId,
+                transaction.getCreatedAt()
         );
     }
 
